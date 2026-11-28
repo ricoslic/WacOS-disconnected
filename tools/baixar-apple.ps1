@@ -17,10 +17,10 @@ New-Item -ItemType Directory -Force $tmp | Out-Null
 function SeteZip {
     $c = @("$env:ProgramFiles\7-Zip\7z.exe", "${env:ProgramFiles(x86)}\7-Zip\7z.exe") | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
     if ($c) { return $c }
-    Write-Host '  O 7-Zip abre o .dmg da Apple e não está instalado. Instalando pelo winget (instalador oficial do Windows)...'
+    Write-Host '  7-Zip is needed to open Apple''s .dmg and is not installed. Installing it with winget (Windows'' official installer)...'
     try { & winget install --id 7zip.7zip -e --silent --accept-package-agreements --accept-source-agreements | Out-Null } catch {}
     $c = @("$env:ProgramFiles\7-Zip\7z.exe", "${env:ProgramFiles(x86)}\7-Zip\7z.exe") | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
-    if (-not $c) { Write-Host '  Não deu para instalar o 7-Zip. Instale em https://www.7-zip.org e rode o instalador de novo.' }
+    if (-not $c) { Write-Host '  Could not install 7-Zip. Install it from https://www.7-zip.org and run the installer again.' }
     return $c
 }
 
@@ -32,11 +32,11 @@ if ($Fontes) {
         foreach ($nome in 'SF-Pro', 'SF-Mono') {
             try {
                 $dmg = Join-Path $tmp "$nome.dmg"
-                Write-Host "  Baixando $nome.dmg do site da Apple..."
+                Write-Host "  Downloading $nome.dmg from Apple's website..."
                 Invoke-WebRequest -UseBasicParsing "https://devimages-cdn.apple.com/design/resources/download/$nome.dmg" -OutFile $dmg
                 $d = Join-Path $tmp "$nome-dmg"; & $7z x $dmg "-o$d" -y | Out-Null
                 $pkg = Get-ChildItem $d -Recurse -Filter *.pkg | Select-Object -First 1
-                if (-not $pkg) { Write-Host "  $nome`: o .dmg não tem o .pkg esperado"; continue }
+                if (-not $pkg) { Write-Host "  $nome`: the .dmg does not have the expected .pkg"; continue }
                 $p = Join-Path $tmp "$nome-pkg"; & $7z x $pkg.FullName "-o$p" -y | Out-Null
                 # Payload (cpio comprimido): às vezes sai um "Payload~" que precisa de mais uma volta
                 $q = Join-Path $tmp "$nome-payload"
@@ -49,8 +49,8 @@ if ($Fontes) {
                     $f -match '^SF' -and $f -notmatch '^SF-Pro(-Italic)?\.ttf$' -and $f -notmatch '(?i)ultralight|thin|black' -and
                     ($f -notmatch '(?i)italic' -or $f -match '^SF-Pro-Text')
                 } | ForEach-Object { if (-not (Test-Path (Join-Path $Fontes $_.Name))) { Copy-Item $_.FullName $Fontes; $n++ } }
-                Write-Host "  $nome`: $n fonte(s)"
-            } catch { Write-Host "  $nome`: não deu ($($_.Exception.Message))" }
+                Write-Host "  $nome`: $n font(s)"
+            } catch { Write-Host "  $nome`: failed ($($_.Exception.Message))" }
         }
     }
 }
@@ -105,9 +105,9 @@ if ($Sons) {
             $a = Join-Path $tmp "$s.aiff"
             Invoke-WebRequest -UseBasicParsing "$base/$s.aiff" -OutFile $a
             AiffParaWav $a $wav; $n++
-        } catch { Write-Host "  $s`: não deu ($($_.Exception.Message))" }
+        } catch { Write-Host "  $s`: failed ($($_.Exception.Message))" }
     }
-    Write-Host "  Sons do macOS: $n"
+    Write-Host "  macOS sounds: $n"
 }
 
 # ---- cursor macOS Tahoe (DeviantArt: precisa baixar pela página)
@@ -119,10 +119,10 @@ if ($Cursor) {
     $desde = Get-Date
     $resp = ''
     if (-not $SemAbrir) {
-        Write-Host "  Abrindo a página do cursor ($pagina)."
-        Write-Host '  Clique em Download (o site pode pedir para entrar na conta do DeviantArt) e salve o arquivo na pasta Downloads.'
+        Write-Host "  Opening the cursor page ($pagina)."
+        Write-Host '  Click Download (the site may ask you to sign in to DeviantArt) and save the file in your Downloads folder.'
         Start-Process $pagina
-        $resp = Read-Host '  Quando o download terminar, aperte Enter (ou digite p para pular)'
+        $resp = Read-Host '  When the download finishes, press Enter (or type p to skip)'
     }
     if ($resp.Trim().ToLower() -ne 'p') {
         # o arquivo mais novo da pasta Downloads (.zip, .rar ou .7z) que tenha o arrowS.cur (de preferência "With Shadow");
@@ -161,11 +161,11 @@ if ($Cursor) {
                            UpArrow = 'upS.cur'; Wait = 'busyS.ani'; Person = 'personS.cur'; Pin = 'locationS.cur'; Crosshair = 'crossS.cur'; IBeam = 'beamS.cur' }
                 $linhas = foreach ($k in $mapa.Keys) { if (Test-Path (Join-Path $dst $mapa[$k])) { "$k=$($mapa[$k])" } }
                 Set-Content -Encoding utf8 (Join-Path $Cursor 'cursores.txt') $linhas
-                Write-Host "  Cursor: $nome ($($linhas.Count) ponteiros, de $($z.Name))"
+                Write-Host "  Cursor: $nome ($($linhas.Count) pointers, from $($z.Name))"
                 $achou = $true; break
-            } catch { Write-Host "  $($z.Name): não deu ($($_.Exception.Message))" }
+            } catch { Write-Host "  $($z.Name): failed ($($_.Exception.Message))" }
         }
-        if (-not $achou) { Write-Host "  Não achei o .zip do cursor em $downloads (com o arrowS.cur dentro)." }
+        if (-not $achou) { Write-Host "  Could not find the cursor .zip in $downloads (with arrowS.cur inside)." }
     }
 }
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue

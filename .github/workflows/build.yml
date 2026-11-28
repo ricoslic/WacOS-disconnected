@@ -30,6 +30,17 @@ jobs:
           if ($bad) { $bad | ForEach-Object { "$($_.Path):$($_.LineNumber): $($_.Line.Trim())" }; throw 'found keyboard-hook or internet code' }
           'source check: OK'
 
+      - name: Check the installer scripts parse
+        shell: pwsh
+        run: |
+          $bad = $false
+          foreach ($f in Get-ChildItem instalador, tools -Filter *.ps1) {
+            $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$e)
+            if ($e) { $e | ForEach-Object { "$($f.Name): $($_.Message)" }; $bad = $true }
+          }
+          if ($bad) { throw 'a script has a syntax error' }
+          'scripts: OK'
+
       - name: Package
         shell: pwsh
         run: |

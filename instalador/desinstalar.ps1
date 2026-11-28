@@ -4,10 +4,10 @@
 $ErrorActionPreference = 'Continue'
 $dest = Join-Path $env:LOCALAPPDATA 'Programs\WacOS'
 $log  = Join-Path $dest 'instalacao.log'
-function Pergunta($texto) { (Read-Host "$texto (s/n)").Trim().ToLower().StartsWith('s') }
+function Pergunta($texto) { $r = (Read-Host "$texto (y/n)").Trim().ToLower(); $r.StartsWith('y') -or $r.StartsWith('s') }
 
-Write-Host "WacOS - desinstalar`n"
-if (-not (Pergunta "Remover o WacOS de $dest?")) { exit }
+Write-Host "WacOS - uninstall`n"
+if (-not (Pergunta "Remove WacOS from $dest?")) { exit }
 
 # as chamadas do Windows (fechar o Shell, devolver as janelas, cursor) são feitas pelo próprio WacOSShell.exe (modo
 # ajudante, src\shell\ajudante.cpp), sem C# embutido no script (o antivírus estranhava)
@@ -28,7 +28,7 @@ if (Get-Process WacOSShell -ErrorAction SilentlyContinue) {
     if ($ajudante) { Start-Process $ajudante -ArgumentList '--sair' -Wait }
     for ($i = 0; $i -lt 40 -and (Get-Process WacOSShell -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
 }
-if (Get-Process WacOSShell -ErrorAction SilentlyContinue) { Write-Host 'O Shell não fechou: feche com Ctrl+Alt+Shift+F12 e rode de novo.'; Read-Host 'Enter para sair'; exit }
+if (Get-Process WacOSShell -ErrorAction SilentlyContinue) { Write-Host 'WacOS did not close: quit it with Ctrl+Alt+Shift+F12 and run this again.'; Read-Host 'Press Enter to exit'; exit }
 
 # Só as barras de título (WacOSTitleBars, instalação sem o Shell): sai devolvendo as janelas ao Windows
 if (Get-Process WacOSTitleBars -ErrorAction SilentlyContinue) {
@@ -43,7 +43,7 @@ if (Get-Process WacOSTitleBars -ErrorAction SilentlyContinue) {
 # mais tempo, a todas que ainda estão marcadas, e confere.
 if ($ajudante) {
     $sobrou = (Start-Process $ajudante -ArgumentList '--desfazer-janelas' -Wait -PassThru).ExitCode
-    if ($sobrou -gt 0) { Write-Host "$sobrou janela(s) não responderam (app travado): voltam ao normal quando o app for fechado e aberto de novo." }
+    if ($sobrou -gt 0) { Write-Host "$sobrou window(s) did not respond (app frozen): they go back to normal when that app is closed and reopened." }
 }
 Get-Process WacOSFinder, WacOSSettings, WacOSActivityMonitor, WacOSTerminal, WacOSCalculator, WacOSNotes, WacOSScreenshot, WacOSWindow32Host,
             WacOSPreview, WacOSReminders, WacOSCalendar, WacOSTextEdit, WacOSClock, WacOSWeather, WacOSContacts, WacOSPhotos,
@@ -57,7 +57,7 @@ if ($antes -match '=(.+)$') {
     $v = $Matches[1].Trim(); $adv = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
     if ($v -eq 'x') { Remove-ItemProperty $adv -Name MMTaskbarEnabled -ErrorAction SilentlyContinue } else { Set-ItemProperty $adv -Name MMTaskbarEnabled -Value ([int]$v) -Type DWord }
     (Get-Content $cfgAj -Encoding utf8) | Where-Object { $_ -notmatch '^barra_windows_monitores_antes=' } | Set-Content $cfgAj -Encoding utf8
-    Write-Host 'Barra do Windows nos outros monitores devolvida.'
+    Write-Host 'Windows taskbar on the other monitors restored.'
 }
 
 Unregister-ScheduledTask -TaskName 'WacOS' -Confirm:$false -ErrorAction SilentlyContinue
@@ -78,19 +78,19 @@ foreach ($raiz in 'HKCU:\Software\Classes\CLSID', 'HKCU:\Software\Classes\WOW643
         if ((Test-Path $k) -and ((Get-ItemProperty "$k\InprocServer32" -ErrorAction SilentlyContinue).'(default)' -match 'DialogoMac')) { Remove-Item -Recurse -Force $k; $dlg = $true }
     }
 }
-if ($dlg) { Write-Host 'Janela de Abrir/Salvar do Windows devolvida.' }
+if ($dlg) { Write-Host 'Windows Open/Save window restored.' }
 $docs = Join-Path $dest 'docs'
 if ((Test-Path "$docs\backup-icones-sistema.json") -or (Test-Path "$docs\backup-desktopini") -or (Test-Path "$docs\backup-icones-maquina.json")) {
     if (Test-Path "$dest\tools\icones-sistema.ps1") {
-        Write-Host 'Devolvendo os ícones do Windows (se pedir administrador, aceite: é para desfazer a parte das pastas)...'
+        Write-Host 'Restoring the Windows icons (if it asks for administrator, accept: it undoes the folder part)...'
         & powershell -NoProfile -ExecutionPolicy Bypass -File "$dest\tools\icones-sistema.ps1" -Desfazer
         Get-Content "$dest\bin\icones-sistema\ultima-execucao*.txt" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $_" }
         if ((Test-Path "$docs\backup-icones-sistema.json") -or (Test-Path "$docs\backup-desktopini") -or (Test-Path "$docs\backup-icones-maquina.json")) {
-            Write-Host 'Parte dos ícones não voltou. A pasta da instalação fica (os backups estão nela); rode o desinstalar de novo.'
-            Read-Host 'Enter para sair'; exit
+            Write-Host 'Some icons were not restored. The install folder stays (the backups are in it); run the uninstaller again.'
+            Read-Host 'Press Enter to exit'; exit
         }
-        Write-Host 'Ícones do Windows devolvidos.'
-    } else { Write-Host "Os ícones do Mac estão aplicados, mas falta $dest\tools\icones-sistema.ps1 para desfazer. Nada foi apagado."; Read-Host 'Enter para sair'; exit }
+        Write-Host 'Windows icons restored.'
+    } else { Write-Host "The Mac icons are applied, but $dest\tools\icones-sistema.ps1 is missing to undo them. Nothing was deleted."; Read-Host 'Press Enter to exit'; exit }
 }
 
 # tema Leopard ligado: o cursor dele (em $dest\cursor\Leopard, que vai ser apagado) dá lugar ao que o Shell guardou
@@ -101,7 +101,7 @@ if ((Test-Path $curAntes) -and ((Get-ItemProperty $curReg -ErrorAction SilentlyC
     foreach ($l in Get-Content $curAntes -Encoding utf8) { if ($l -match '^([^=]+)=(.*)$') { Set-ItemProperty $curReg -Name $Matches[1] -Value $Matches[2] } }
     Remove-Item $curAntes -ErrorAction SilentlyContinue
     if ($ajudante) { Start-Process $ajudante -ArgumentList '--aplicar-cursor' -Wait }
-    Write-Host 'Cursor de antes do tema Leopard devolvido.'
+    Write-Host 'Cursor from before the Leopard theme restored.'
 }
 
 # cursor: volta o que estava antes
@@ -135,10 +135,10 @@ if (Test-Path $mr) { & $mr -Desfazer } else {
     Remove-ItemProperty 'HKCU:\Software\RegisteredApplications' -Name 'Música (Sequoia)', 'WacOS Music' -ErrorAction SilentlyContinue
 }
 Remove-Item $dest -Recurse -Force -ErrorAction SilentlyContinue
-if (Test-Path $dest) { Write-Host "Alguns arquivos estavam em uso; apague $dest depois de reiniciar o PC." }
+if (Test-Path $dest) { Write-Host "Some files were in use; delete $dest after restarting the PC." }
 
 $cfg = Join-Path $env:APPDATA 'Shell'
-if ((Test-Path $cfg) -and (Pergunta "Apagar também os seus ajustes ($cfg)?")) { Remove-Item $cfg -Recurse -Force -ErrorAction SilentlyContinue }
+if ((Test-Path $cfg) -and (Pergunta "Also delete your settings ($cfg)?")) { Remove-Item $cfg -Recurse -Force -ErrorAction SilentlyContinue }
 
 # Limpeza completa (opcional, numa caixa): o Windows guarda os ícones do Mac no cache de ícones e de miniaturas
 # e eles continuavam aparecendo depois de desinstalar; também sobram pastas e chaves de versões antigas.
@@ -172,7 +172,7 @@ if ($resp -eq [System.Windows.Forms.DialogResult]::Yes) {
                    'HKCU:\Software\Classes\Applications\SequoiaMusic.exe', 'HKCU:\Software\Classes\Applications\SequoiaQuickTime.exe') {
         Remove-Item $k -Recurse -Force -ErrorAction SilentlyContinue
     }
-    Write-Host 'Cache de ícones e sobras do WacOS limpos.'
+    Write-Host 'Icon cache and WacOS leftovers cleaned.'
 }
-Write-Host 'WacOS removido.'
-Read-Host 'Enter para fechar'
+Write-Host 'WacOS removed.'
+Read-Host 'Press Enter to close'
