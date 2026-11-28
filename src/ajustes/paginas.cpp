@@ -422,38 +422,10 @@ static std::wstring UpdScript() {
     return root + L"\\tools\\atualizar-github.ps1";
 }
 static void UpdCheck() {
-    { std::lock_guard<std::mutex> lk(g_updMu); if (g_upd.state == 1) return; g_upd.state = 1; }
-    std::thread([] {
-        Upd u; u.state = 2;
-        wchar_t tmp[MAX_PATH], f[MAX_PATH]; GetTempPathW(MAX_PATH, tmp); GetTempFileNameW(tmp, L"wac", 0, f);
-        std::wstring cmd = L"powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"" + UpdScript() + L"\" -Verificar -Saida \"" + f + L"\" -Bin \"" + BinDir() + L"\"";
-        STARTUPINFOW si{ sizeof(si) }; PROCESS_INFORMATION pi{};
-        if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
-            // rede parada: encerra o script (antes ele seguia rodando escondido depois de o Ajustes desistir)
-            if (WaitForSingleObject(pi.hProcess, 45000) == WAIT_TIMEOUT) TerminateProcess(pi.hProcess, 1);
-            CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
-        }
-        FILE* fp = nullptr;
-        if (!_wfopen_s(&fp, f, L"r, ccs=UTF-8") && fp) {
-            wchar_t line[1024];
-            while (fgetws(line, 1024, fp)) {
-                std::wstring l = line;
-                while (!l.empty() && (l.back() == L'\n' || l.back() == L'\r')) l.pop_back();
-                if (!l.empty() && l[0] == 0xFEFF) l.erase(0, 1);
-                auto val = [&](const wchar_t* k) { size_t n = wcslen(k); return l.compare(0, n, k) == 0 ? l.substr(n) : std::wstring(1, 0); };
-                if (auto v = val(L"atual="); v != std::wstring(1, 0)) u.atual = v;
-                else if (auto v2 = val(L"novo="); v2 != std::wstring(1, 0)) u.novo = v2;
-                else if (auto v3 = val(L"data="); v3 != std::wstring(1, 0)) u.data = v3;
-                else if (auto v4 = val(L"erro="); v4 != std::wstring(1, 0)) u.erro = v4;
-                else if (auto v5 = val(L"commit="); v5 != std::wstring(1, 0)) u.faltam.push_back(v5);
-            }
-            fclose(fp);
-        } else u.erro = Tr(L"não deu para conferir agora");
-        DeleteFileW(f);
-        if (u.novo.empty() && u.erro.empty()) u.erro = Tr(L"não deu para conferir agora");
-        { std::lock_guard<std::mutex> lk(g_updMu); g_upd = u; }
-        aj::Rebuild();
-    }).detach();
+    // WacOS-disconnected: no internet access
+    std::lock_guard<std::mutex> lk(g_updMu);
+    g_upd.state = 2;
+    g_upd.erro = L"Updates are turned off in this version (WacOS-disconnected).";
 }
 
 Page Atualizacao() {

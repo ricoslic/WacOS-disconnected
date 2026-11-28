@@ -1,3 +1,15 @@
+> **This is WacOS-disconnected**, a modified copy of [renzyxx/WacOS](https://github.com/renzyxx/WacOS):
+> - **No internet access.** Every network call was removed and the programs don't link any internet library
+>   (the build checks this). Gone: weather, city search in Clock, holidays in Calendar, Google suggestions in
+>   Spotlight, automatic updates, Siri/AI.
+> - **No keyboard recording.** The system-wide keyboard hooks were replaced by registered hotkeys: Windows only tells
+>   WacOS when one of its exact shortcuts is pressed. Gone: the Windows key on its own, the Mac volume/Caps Lock popups,
+>   and any shortcut Windows already owns.
+> - **Built by GitHub Actions** from this repository's code; the installable zip is under Releases.
+>
+> The installer (`instalar.cmd`) may still *offer* to download the SF fonts from Apple, the macOS sounds and a cursor.
+> Answer **n** to keep the install fully offline.
+
 <div align="center">
 
 <img src="docs/logo-256.png" alt="WacOS logo" width="128" height="128">

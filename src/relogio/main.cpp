@@ -9,9 +9,7 @@
 #include "../comum/app2d.h"
 #include <mmsystem.h>
 #include <thread>
-#include <winhttp.h>
 #pragma comment(lib, "winmm.lib")
-#pragma comment(lib, "winhttp.lib")
 
 using namespace app2d;
 
@@ -510,34 +508,8 @@ std::string JsonField(const std::string& j, const char* key) {
     return e == std::string::npos ? "" : j.substr(p, e - p);
 }
 void FindCity(const std::wstring& q) {
-    if (q.empty()) return;
-    HWND h = wnd;
-    std::thread([q, h] {
-        std::string u = Utf8Of(q), enc;
-        for (unsigned char c : u) { if (isalnum(c) || c == '-' || c == '.') enc += (char)c; else { char b[4]; sprintf_s(b, "%%%02X", c); enc += b; } }
-        std::wstring path = L"/v1/search?count=1&language=" + std::wstring(idioma::Code()) + L"&name=" + WideOf(enc);
-        std::string body;
-        HINTERNET ses = WinHttpOpen(L"WacOS-Clock/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-        if (ses) {
-            WinHttpSetTimeouts(ses, 5000, 5000, 8000, 8000);
-            HINTERNET con = WinHttpConnect(ses, L"geocoding-api.open-meteo.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
-            HINTERNET req = con ? WinHttpOpenRequest(con, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : nullptr;
-            if (req && WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(req, nullptr)) {
-                DWORD avail = 0;
-                while (WinHttpQueryDataAvailable(req, &avail) && avail && body.size() < 64 * 1024) {
-                    std::string chunk(avail, '\0'); DWORD got = 0;
-                    if (!WinHttpReadData(req, chunk.data(), avail, &got) || !got) break;
-                    body.append(chunk.data(), got);
-                }
-            }
-            if (req) WinHttpCloseHandle(req);
-            if (con) WinHttpCloseHandle(con);
-            WinHttpCloseHandle(ses);
-        }
-        auto* c = new Custom;
-        if (body.find("\"results\"") != std::string::npos) { c->name = WideOf(JsonField(body, "name")); c->tz = WideOf(JsonField(body, "timezone")); }
-        if (!PostMessageW(h, WM_CITYFOUND, 0, (LPARAM)c)) delete c;
-    }).detach();
+    // WacOS-disconnected: no internet access
+    (void)q;
 }
 void CityFound(Custom* c) {
     std::wstring tz = c->tz.empty() ? L"" : WindowsTz(c->tz);

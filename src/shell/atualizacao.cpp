@@ -32,48 +32,8 @@ std::wstring Root() { return shell::dir.substr(0, shell::dir.find_last_of(L'\\')
 
 // Uma checagem (≈ 2 a 10 s, rede): atual= e novo= do script
 void Checar() {
-    // aviso e instalação automática desligados: nem confere (antes rodava o PowerShell e ia à rede a cada 6 h só para não mostrar nada)
-    if (shell::Setting(L"avisar_atualizacao", L"1") == L"0" && shell::Setting(L"atualizacao_automatica", L"0") == L"0") return;
-    std::wstring script = Root() + L"\\tools\\atualizar-github.ps1";
-    if (GetFileAttributesW(script.c_str()) == INVALID_FILE_ATTRIBUTES) return;
-    wchar_t tmp[MAX_PATH], f[MAX_PATH];
-    GetTempPathW(MAX_PATH, tmp);
-    if (!GetTempFileNameW(tmp, L"wau", 0, f)) return;
-    std::wstring cmd = L"powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"" + script + L"\" -Verificar -Saida \"" + f + L"\" -Bin \"" + shell::dir + L"\"";
-    STARTUPINFOW si{ sizeof(si) }; PROCESS_INFORMATION pi{};
-    if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS, nullptr, nullptr, &si, &pi)) { DeleteFileW(f); return; }
-    if (WaitForSingleObject(pi.hProcess, 60000) == WAIT_TIMEOUT) {
-        // rede parada: o script não termina; sem encerrar, ele ficava rodando e um a mais a cada 6 h
-        TerminateProcess(pi.hProcess, 1);
-        Log(L"atualização: a conferência passou de 60 s e foi encerrada");
-    }
-    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
-    std::wstring atual, novo, erro;
-    int n = 0;
-    FILE* fp = nullptr;
-    if (!_wfopen_s(&fp, f, L"r, ccs=UTF-8") && fp) {
-        wchar_t line[1024];
-        while (fgetws(line, 1024, fp)) {
-            std::wstring l = line;
-            while (!l.empty() && (l.back() == L'\n' || l.back() == L'\r')) l.pop_back();
-            if (!l.empty() && l[0] == 0xFEFF) l.erase(0, 1);
-            if (l.rfind(L"atual=", 0) == 0) atual = l.substr(6);
-            else if (l.rfind(L"novo=", 0) == 0) novo = l.substr(5);
-            else if (l.rfind(L"erro=", 0) == 0) erro = l.substr(5);
-            else if (l.rfind(L"commit=", 0) == 0) n++;
-        }
-        fclose(fp);
-    }
-    DeleteFileW(f);
-    if (!erro.empty() || novo.empty() || novo == atual) {
-        if (!erro.empty()) Log(L"atualização: não deu para conferir (%ls)", erro.c_str());
-        return;
-    }
-    {
-        std::lock_guard<std::mutex> lk(g_mx);
-        g_atual = atual; g_novo = novo; g_mudancas = n;
-    }
-    PostMessageW(g_to, g_msg, 0, 0);
+    // WacOS-disconnected: no internet access
+    return;
 }
 
 void Registrar() {

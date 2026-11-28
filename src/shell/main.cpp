@@ -12,6 +12,7 @@
 #include <share.h>
 #include <cstdarg>
 #include <map>
+#include <algorithm>
 #include <thread>
 #include <atomic>
 #include <mutex>
@@ -97,284 +98,12 @@ const UINT WM_APP_SIRI = WM_APP + 45;  // Win+S
 static bool g_volumeKeys = true;  // ajuste volume_mac: teclas de volume com o aviso do Mac (0 = o Windows trata)
 
 static LRESULT CALLBACK KeyHook(int code, WPARAM w, LPARAM l) {
-    if (code == HC_ACTION && w == WM_KEYDOWN && ((KBDLLHOOKSTRUCT*)l)->vkCode == VK_CAPITAL) ilha::CapsLock();  // Ilha Dinâmica: aviso do Caps Lock
-    if (code == HC_ACTION && g_volumeKeys && !bloqueio::Active()) {
-        // teclas de volume (Fn + F-teclas): o Shell muda o volume em 16 passos e mostra o aviso do Mac
-        // (o painel do Windows não aparece). Só essas três teclas: os atalhos Ctrl+Alt+Shift+F11/F12 seguem livres.
-        auto* k = (KBDLLHOOKSTRUCT*)l;
-        // F14/F15: as teclas de brilho do teclado do Mac (e um atalho para teclados de PC com teclas programáveis); issue #38
-        // sem nenhuma tela com brilho controlável (já conferido), elas passam: F13-F24 são atalhos comuns de teclas de
-        // macro (cenas do OBS...) e antes sumiam no PC inteiro sem fazer nada
-        if (k->dwExtraInfo != KEY_MARK && (k->vkCode == VK_F14 || k->vkCode == VK_F15) && !central::SemBrilho()) {
-            if (w == WM_KEYDOWN || w == WM_SYSKEYDOWN) PostMessageW(g_msg, WM_APP_VOLUME, k->vkCode, 0);
-            return 1;
-        }
-        if (k->dwExtraInfo != KEY_MARK && (k->vkCode == VK_VOLUME_UP || k->vkCode == VK_VOLUME_DOWN || k->vkCode == VK_VOLUME_MUTE)) {
-            if (w == WM_KEYDOWN || w == WM_SYSKEYDOWN) {
-                bool fine = GetAsyncKeyState(VK_SHIFT) < 0 && GetAsyncKeyState(VK_MENU) < 0;
-                PostMessageW(g_msg, WM_APP_VOLUME, k->vkCode, fine);
-            }
-            return 1;
-        }
-    }
-    if (code == HC_ACTION && !bloqueio::Active()) {
-        // teclas de mídia (issue #37: com o WacOS aberto não faziam nada): o Shell manda o comando à sessão de mídia
-        // atual do Windows (a mesma que a Ilha mostra), sem depender do caminho do Explorador
-        auto* k = (KBDLLHOOKSTRUCT*)l;
-        DWORD vk = k->vkCode;
-        // issue #50: Alt+Espaço ou Ctrl+Espaço abrem o Spotlight (quando escolhidos em Ajustes > Spotlight)
-        if (g_spotAtalho && k->dwExtraInfo != KEY_MARK && vk == VK_SPACE) {
-            bool down = w == WM_KEYDOWN || w == WM_SYSKEYDOWN;
-            bool alt = (k->flags & LLKHF_ALTDOWN) != 0, ctrl = GetAsyncKeyState(VK_CONTROL) < 0, shift = GetAsyncKeyState(VK_SHIFT) < 0;
-            bool win = GetAsyncKeyState(VK_LWIN) < 0 || GetAsyncKeyState(VK_RWIN) < 0;
-            bool combina = !shift && !win && (g_spotAtalho == 1 ? alt && !ctrl : ctrl && !alt);
-            if (down && combina) {
-                if (!g_spotSegura) {
-                    // a tecla muda (0xE8): o Alt solto depois não vira um "Alt sozinho" (que abre o menu do app da frente)
-                    if (alt) { Inject(0xE8, false); Inject(0xE8, true); }
-                    PostMessageW(g_msg, WM_APP_SPOTLIGHT, 0, 0);
-                }
-                g_spotSegura = true;
-                return 1;
-            }
-            if (!down && g_spotSegura) { g_spotSegura = false; return 1; }
-        }
-        if (k->dwExtraInfo != KEY_MARK && (vk == VK_MEDIA_PLAY_PAUSE || vk == VK_MEDIA_NEXT_TRACK || vk == VK_MEDIA_PREV_TRACK || vk == VK_MEDIA_STOP)) {
-            if (w == WM_KEYDOWN || w == WM_SYSKEYDOWN) PostMessageW(g_msg, WM_APP_VOLUME, vk, 0);
-            return 1;
-        }
-    }
-    if (code == HC_ACTION && bloqueio::Active()) {
-        // tela travada: nada de Iniciar, Alt+Tab, Ctrl+Esc, Alt+Esc, Alt+F4, Ctrl+Shift+Esc (Ctrl+Alt+Del não dá para barrar)
-        auto* k = (KBDLLHOOKSTRUCT*)l;
-        bool alt = (k->flags & LLKHF_ALTDOWN) != 0, ctrl = GetAsyncKeyState(VK_CONTROL) < 0;
-        DWORD vk = k->vkCode;
-        if (vk == VK_LWIN || vk == VK_RWIN || vk == VK_APPS) { g_winDown = false; return 1; }
-        if ((alt && (vk == VK_TAB || vk == VK_ESCAPE || vk == VK_F4 || vk == VK_SPACE)) || (ctrl && vk == VK_ESCAPE)) return 1;
-        g_altTab = false;
-        return CallNextHookEx(g_kbHook, code, w, l);
-    }
-    if (!g_fullHook) return CallNextHookEx(g_kbHook, code, w, l);
-    if (code == HC_ACTION) {
-        auto* k = (KBDLLHOOKSTRUCT*)l;
-        if (k->dwExtraInfo != KEY_MARK) {
-            bool down = w == WM_KEYDOWN || w == WM_SYSKEYDOWN;
-            bool win = k->vkCode == VK_LWIN || k->vkCode == VK_RWIN;
-            // issue #60: o "soltar" do Win às vezes não passa por aqui (solto numa janela de administrador, no UAC, na
-            // tela do Ctrl+Alt+Del...). Aí o gancho achava que o Win seguia apertado: Shift+S abria a Captura de Tela e
-            // ←/→ jogavam a janela para a metade da tela. O Win desce sempre para o Windows (CallNextHookEx), então o
-            // estado real dele vale aqui; o mesmo para o Alt do seletor de apps.
-            if (!win && g_winDown && GetAsyncKeyState(VK_LWIN) >= 0 && GetAsyncKeyState(VK_RWIN) >= 0) {
-                g_winDown = false; g_capKey = 0; g_macKeyVk = 0;
-            }
-            if (g_altTab && k->vkCode != VK_LMENU && k->vkCode != VK_RMENU && k->vkCode != VK_MENU && GetAsyncKeyState(VK_MENU) >= 0) {
-                g_altTab = false;
-                PostMessageW(g_msg, WM_APP_SWITCH_END, 0, 0);
-            }
-            if (win) {
-                auto mods = [] { return GetAsyncKeyState(VK_CONTROL) < 0 || GetAsyncKeyState(VK_SHIFT) < 0 || GetAsyncKeyState(VK_MENU) < 0; };
-                if (shell::nativo) {
-                    // modo nativo (dentro do explorer): a tecla segue para o Windows; o atalho reinjetado daqui não
-                    // valia (Win+R não abria). Sozinha, ao soltar, abre o Launchpad
-                    if (down) {
-                        if (!g_winDown) { g_winDown = true; g_winCombo = mods(); g_winEaten = false; g_spaceHeld = false; g_tabHeld = false; g_winVk = k->vkCode; g_winAt = k->time; }
-                    } else if (g_winDown) {
-                        g_winDown = false;
-                        if (!g_winCombo && k->time - g_winAt <= 1000) PostMessageW(g_msg, WM_APP_LAUNCHPAD, 0, 0);
-                    }
-                    return CallNextHookEx(g_kbHook, code, w, l);
-                }
-                // A tecla segue para o Windows desde que desce (como no modo nativo): AltSnap e afins (Win + arrastar) a veem
-                // segurada, sem atraso e sem o Shell mexer no clique (issue #21: segurar o clique e devolver dava um tranco,
-                // o cursor não mudava e o clique direito às vezes travava). Os nossos atalhos (Win+Espaço, Win+I...) comem só a
-                // letra. Ao soltar, a tecla muda (0xE8) antes do Win: o Windows não vê um Win "sozinho" e o Iniciar não abre.
-                if (down) {
-                    if (!g_winDown) {
-                        g_winDown = true; g_winCombo = mods(); g_winEaten = false; g_spaceHeld = false; g_tabHeld = false; g_winVk = k->vkCode; g_winAt = k->time;
-                        g_winPassed = false;
-                    }
-                    return CallNextHookEx(g_kbHook, code, w, l);
-                }
-                if (g_winDown) {
-                    g_winDown = false;
-                    if (!g_winCombo && k->time - g_winAt <= 1000) PostMessageW(g_msg, WM_APP_LAUNCHPAD, 0, 0);  // sozinha: Launchpad/Spotlight
-                    // Combinação que foi para o Windows (Win+V, Win+.): ele mesmo não abre o Iniciar, e a tecla muda chegava
-                    // ao painel que acabou de abrir: o histórico da Área de Transferência piscava e fechava (issue #27, 22/11/2026)
-                    if (g_winPassed && !g_winEaten) return CallNextHookEx(g_kbHook, code, w, l);
-                    // a tecla muda e o soltar do Win vão juntos, nesta ordem: deixando o soltar de verdade passar, a muda
-                    // (mandada daqui de dentro) chegava depois dele e o Iniciar abria
-                    Inject(0xE8, false); Inject(0xE8, true);
-                    Inject(k->vkCode, true);
-                    return 1;
-                }
-                return CallNextHookEx(g_kbHook, code, w, l);
-            } else if (g_seletorMac && k->vkCode == VK_TAB && down && !g_winDown && GetAsyncKeyState(VK_MENU) < 0 && GetAsyncKeyState(VK_CONTROL) >= 0) {
-                // Alt+Tab: o seletor de apps do Mac no lugar do Alternar Tarefas do Windows. A tecla "muda"
-                // (0xE8) evita que o app da frente veja um Alt sozinho ao soltar e abra o menu dele
-                if (!g_altTab) { Inject(0xE8, false); Inject(0xE8, true); }
-                g_altTab = true;
-                PostMessageW(g_msg, WM_APP_SWITCH, GetAsyncKeyState(VK_SHIFT) < 0 ? (WPARAM)-1 : 1, 0);
-                return 1;
-            } else if (g_altTab && down && (k->vkCode == 'Q' || k->vkCode == 'H' || k->vkCode == VK_ESCAPE || k->vkCode == VK_LEFT || k->vkCode == VK_RIGHT)) {
-                if (k->vkCode == VK_ESCAPE) g_altTab = false;
-                PostMessageW(g_msg, WM_APP_SWITCH_KEY, k->vkCode, 0);
-                return 1;
-            } else if (g_altTab && !down && (k->vkCode == VK_LMENU || k->vkCode == VK_RMENU || k->vkCode == VK_MENU)) {
-                g_altTab = false;
-                PostMessageW(g_msg, WM_APP_SWITCH_END, 0, 0);  // o Alt solto segue para o Windows normalmente
-            } else if (k->vkCode == VK_ESCAPE && down && GetAsyncKeyState(VK_CONTROL) < 0 && GetAsyncKeyState(VK_SHIFT) < 0 && GetAsyncKeyState(VK_MENU) >= 0) {
-                // Ctrl+Shift+Esc: o nosso Monitor de Atividade no lugar do Gerenciador de Tarefas
-                PostMessageW(g_msg, WM_APP_MONITOR, 0, 0);
-                return 1;
-            } else if (k->vkCode == VK_ESCAPE && down && GetAsyncKeyState(VK_CONTROL) < 0 && GetAsyncKeyState(VK_MENU) < 0 && GetAsyncKeyState(VK_SHIFT) >= 0) {
-                // Ctrl+Alt+Esc: Forçar Encerrar Aplicativos (Command+Option+Esc do Mac)
-                PostMessageW(g_msg, WM_APP_MONITOR, 1, 0);
-                return 1;
-            } else if (k->vkCode == VK_SPACE && g_winDown && (!g_winCombo || g_winEaten) && g_spotAtalho == 0) {
-                // Win+Espaço: o Spotlight (Cmd+Espaço no Mac; no Windows trocaria o idioma do teclado).
-                // Segurando o Win, cada Espaço abre/fecha de novo; repetição de tecla segurada não conta e
-                // nenhum Espaço chega ao app de baixo
-                if (down && !g_spaceHeld) PostMessageW(g_msg, WM_APP_SPOTLIGHT, 0, 0);
-                g_spaceHeld = down;
-                g_winCombo = g_winEaten = true;
-                return 1;
-            } else if (k->vkCode == VK_TAB && g_winDown && (!g_winCombo || g_winEaten)) {
-                // Win+Tab: o Mission Control (no lugar da Visão de Tarefas). Segurando o Win, cada Tab abre/fecha
-                // de novo (igual ao Espaço); repetição de tecla segurada não conta
-                if (down && !g_tabHeld) PostMessageW(g_msg, WM_APP_MISSION, 0, 0);
-                g_tabHeld = down;
-                g_winCombo = g_winEaten = true;
-                return 1;
-            } else if (g_winDown && down && (k->vkCode == VK_F12 || k->vkCode == VK_F8) && liquid::Leopard()) {
-                // Leopard: Win+F12 = Dashboard (o F12 do Mac), Win+F8 = Spaces (o F8 do Mac). Só com o Win: o F12 sozinho
-                // continua dos apps (ferramentas do navegador)
-                static UINT openPanel = RegisterWindowMessageW(L"ShellAbrirPainel");
-                PostMessageW(g_msg, openPanel, k->vkCode == VK_F12 ? 16 : 17, 0);
-                g_winCombo = g_winEaten = true;
-                return 1;
-            } else if (g_winDown && down && !g_winCombo && k->vkCode == 'S' && GetAsyncKeyState(VK_SHIFT) >= 0 && GetAsyncKeyState(VK_CONTROL) >= 0 &&
-                       GetAsyncKeyState(VK_MENU) >= 0 && siri::Pronta()) {
-                // Win+S: a Siri com o campo para digitar (no Windows, o atalho da busca/assistente); de novo fecha
-                g_winCombo = g_winEaten = true;
-                PostMessageW(g_msg, WM_APP_SIRI, 0, 0);
-                return 1;
-            } else if (g_winDown && down && !g_winCombo && (k->vkCode == 'I' || k->vkCode == VK_TAB)) {
-                // Win+I: o nosso Ajustes do Sistema; Win+Tab: o Mission Control (no lugar da Visão de Tarefas)
-                g_winCombo = g_winEaten = true;
-                PostMessageW(g_msg, k->vkCode == VK_TAB ? WM_APP_MISSION : WM_APP_SETTINGS, 0, 0);
-                return 1;
-            } else if (!shell::nativo && g_winDown && down && (k->vkCode == 'A' || k->vkCode == 'N') &&
-                       GetAsyncKeyState(VK_SHIFT) >= 0 && GetAsyncKeyState(VK_CONTROL) >= 0 && GetAsyncKeyState(VK_MENU) >= 0) {
-                // issue #173: Win+A abre a nossa Central de Controle e Win+N a Central de Notificações (no lugar das
-                // Configurações Rápidas e da central do Windows 11). A repetição da tecla segurada também é engolida:
-                // com o "!g_winCombo" ela passava para o Windows e abria a central dele junto (achado no teste do Rust)
-                if (!g_winCombo) {
-                    static UINT openPanel2 = RegisterWindowMessageW(L"ShellAbrirPainel");
-                    PostMessageW(g_msg, openPanel2, k->vkCode == 'A' ? 9 : 10, 0);
-                }
-                g_winCombo = g_winEaten = true;
-                return 1;
-            } else if (!shell::nativo && g_winDown && down && (k->vkCode == VK_LEFT || k->vkCode == VK_RIGHT) && GetAsyncKeyState(VK_CONTROL) >= 0 &&
-                       GetAsyncKeyState(VK_SHIFT) >= 0 && GetAsyncKeyState(VK_MENU) >= 0) {
-                // Win+←/→: metade da tela (o encaixe do Windows fica desligado enquanto o Shell roda: encaixe.cpp)
-                if (!g_winCombo) g_winCombo = g_winEaten = true;
-                PostMessageW(g_msg, WM_APP_SNAP, k->vkCode, 0);
-                return 1;
-            } else if (g_winDown && down && !g_winCombo && (k->vkCode == VK_UP || k->vkCode == VK_DOWN) &&
-                       GetPropW(GetForegroundWindow(), L"MacJanela")) {
-                // Win+↑/↓ em janela com a barra do Mac: sem o botão de maximizar o Windows ignora; fazemos nós
-                g_winCombo = g_winEaten = true;
-                PostMessageW(g_msg, WM_APP_SNAP, k->vkCode, 0);
-                return 1;
-            } else if (!shell::nativo && g_winDown && down && k->vkCode == 'Q' && GetAsyncKeyState(VK_CONTROL) < 0 && GetAsyncKeyState(VK_MENU) >= 0) {
-                // Ctrl+Win+Q: o atalho do Mac (Control+Command+Q) para bloquear (o bloqueio do Windows)
-                if (!g_winCombo) g_winCombo = g_winEaten = true;
-                PostMessageW(g_msg, WM_APP_LOCK, 0, 0);
-                return 1;
-            } else if (g_winDown && (k->vkCode == VK_UP || k->vkCode == VK_DOWN) && GetAsyncKeyState(VK_CONTROL) < 0 &&
-                       GetAsyncKeyState(VK_MENU) >= 0 && GetAsyncKeyState(VK_SHIFT) >= 0) {
-                // Ctrl+Win+↑ / ↓ = Ctrl+↑ / ↓ do Mac: Mission Control / Exposé do app da frente (Ctrl+Win+←/→
-                // já trocam de Mesa, como Ctrl+←/→ no Mac). A repetição da tecla segurada não abre de novo
-                if (down && g_macKeyVk != k->vkCode) PostMessageW(g_msg, k->vkCode == VK_UP ? WM_APP_MISSION : WM_APP_EXPOSE, 0, 0);
-                g_macKeyVk = down ? k->vkCode : 0;
-                if (!g_winCombo) g_winCombo = g_winEaten = true;
-                return 1;
-            } else if (g_macKeyVk && k->vkCode == g_macKeyVk && !down) {
-                g_macKeyVk = 0;
-                return 1;
-            } else if (g_macKeys && g_winDown && down && (!g_winCombo || g_winEaten) && (k->vkCode == 'Q' || (k->vkCode == 'H' && !g_winHVoz) || k->vkCode == 'W') &&
-                       GetAsyncKeyState(VK_CONTROL) >= 0 && GetAsyncKeyState(VK_SHIFT) >= 0 && GetAsyncKeyState(VK_MENU) >= 0) {
-                // Win+Q encerra o app da frente, Win+H oculta, Win+W fecha a janela (como Cmd no Mac). Segurando o
-                // Win, cada toque vale de novo; a repetição da tecla segurada não conta
-                if (g_macKeyVk != k->vkCode) PostMessageW(g_msg, WM_APP_MACKEY, k->vkCode, 0);
-                g_macKeyVk = k->vkCode;
-                g_winCombo = g_winEaten = true;
-                return 1;
-            } else if (g_macKeys && g_winDown && down && k->vkCode == 'F' && GetAsyncKeyState(VK_SHIFT) >= 0 && GetAsyncKeyState(VK_MENU) >= 0 &&
-                       [] { wchar_t c[32] = {}; HWND f = GetForegroundWindow(); return f && GetClassNameW(f, c, 32) && !wcscmp(c, L"QuickTimeJanela"); }()) {
-                // issue #155: Cmd+F e Ctrl+Cmd+F (Win+F e Ctrl+Win+F) põem o QuickTime em tela cheia; antes o Windows
-                // ficava com o Win+F (Hub de Comentários) e nada acontecia. O mesmo aviso que o botão de tela cheia manda.
-                if (g_macKeyVk != k->vkCode) PostMessageW(GetForegroundWindow(), WM_KEYDOWN, 'F', 1);
-                g_macKeyVk = k->vkCode;
-                g_winCombo = g_winEaten = true;
-                return 1;
-            } else if (g_capKey && k->vkCode == g_capKey && !down) {
-                g_capKey = 0;  // fim do atalho da Captura de Tela: a tecla solta também é nossa
-                return 1;
-            } else if (g_winDown && down && GetAsyncKeyState(VK_SHIFT) < 0 && GetAsyncKeyState(VK_MENU) >= 0 &&
-                       (k->vkCode == '3' || k->vkCode == '4' || k->vkCode == '5' || k->vkCode == 'S') && g_capturaExe) {
-                // Win+Shift+3/4/5 (Cmd+Shift+3/4/5 do Mac) e Win+Shift+S: a nossa Captura de Tela
-                // (WacOSScreenshot.exe) no lugar da Ferramenta de Captura; com Ctrl, só área de transferência.
-                // A tecla segurada (repetição) não abre de novo; a tecla muda (0xE8) faz o Windows não ver
-                // um Win sozinho ao soltar (o Win e o Shift já foram devolvidos a ele: combinação)
-                if (g_capKey != k->vkCode) {
-                    g_capKey = k->vkCode;
-                    Inject(0xE8, false); Inject(0xE8, true);
-                    int kind = k->vkCode == 'S' ? 4 : (int)(k->vkCode - '0');
-                    PostMessageW(g_msg, WM_APP_CAPTURA, kind, GetAsyncKeyState(VK_CONTROL) < 0 ? 1 : 0);
-                }
-                return 1;
-            } else if (g_winDown && down && k->vkCode == 'S' && GetAsyncKeyState(VK_SHIFT) < 0 && GetAsyncKeyState(VK_CONTROL) >= 0 && mesa::Standalone()) {
-                // Win+Shift+S sem a nossa Captura de Tela: a Ferramenta de Captura do Windows (quem atende é
-                // o Explorador quando ele é o shell; sem ele, fazemos nós)
-                PostMessageW(g_msg, WM_APP_WINKEY, 'S', 0);
-                return 1;
-            } else if (g_winDown && down && !g_winCombo && !shell::nativo && k->vkCode == 'E' && GetAsyncKeyState(VK_SHIFT) >= 0 && GetAsyncKeyState(VK_CONTROL) >= 0) {
-                // Win+E com o Explorador rodando (explorer=fundo): ele abria a página "Início" dele, que não é pasta de
-                // disco e o Finder não trocava (17/11/2026). O Shell atende sempre: Finder (ou o Explorador, se
-                // "Abrir pastas no Finder" estiver desligado — mesa::WinKey decide)
-                g_winCombo = g_winEaten = true;
-                PostMessageW(g_msg, WM_APP_WINKEY, 'E', 0);
-                return 1;
-            } else if (g_winDown && down && !g_winCombo && !shell::nativo && k->vkCode == 'D') {
-                // Win+D é sempre nosso: com o Explorador de fundo, o "mostrar a área de trabalho" dele punha a mesa
-                // DELE na frente e a nossa voltava por cima em seguida (piscava, os widgets sumiam e voltavam)
-                g_winCombo = g_winEaten = true;
-                PostMessageW(g_msg, WM_APP_WINKEY, 'D', 0);
-                return 1;
-            } else if (g_winDown && down && !g_winCombo && mesa::Standalone() && (k->vkCode == 'E' || k->vkCode == 'R' || k->vkCode == 'D')) {
-                // sem o Explorador ninguém trata Win+E/R/D: fazemos nós (Finder, Executar, mostrar a mesa)
-                g_winCombo = g_winEaten = true;
-                PostMessageW(g_msg, WM_APP_WINKEY, k->vkCode, 0);
-                return 1;
-            } else if (g_winDown && down && !g_winCombo && shell::nativo) {
-                g_winCombo = true;  // nativo: a tecla Windows já foi para o Windows; esta segue também
-            } else if (g_winDown && down && !g_winCombo) {
-                // combinação do Windows: a tecla Win já foi para ele; esta segue também
-                g_winCombo = true;
-                g_winPassed = true;
-            }
-        }
-    }
-    return CallNextHookEx(g_kbHook, code, w, l);
+    // (WacOS-disconnected: the keyboard hook was removed; shortcuts use RegisterHotKey, see RegisterShortcuts)
+    return CallNextHookEx(nullptr, code, w, l);
 }
 
 static void KeyThread() {
-    shell::ThreadDeGancho();
-    g_kbHook = SetWindowsHookExW(WH_KEYBOARD_LL, KeyHook, GetModuleHandleW(nullptr), 0);
-    MSG m;
-    while (GetMessageW(&m, nullptr, 0, 0)) {}
-    if (g_kbHook) UnhookWindowsHookEx(g_kbHook);
+    // WacOS-disconnected: the keyboard hook was removed (RegisterShortcuts)
 }
 
 // O log vai para o disco numa thread própria. Gravando direto (fwprintf + fflush a cada linha), a thread da interface
@@ -1053,6 +782,126 @@ static void AutoAppearance() {
     std::thread([] { SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)L"ImmersiveColorSet", SMTO_ABORTIFHUNG, 200, nullptr); }).detach();
 }
 
+// ---- WacOS-disconnected: no keyboard hook. The shortcuts are registered with RegisterHotKey: Windows tells the Shell
+// only when one of these exact combinations is pressed, and no other keystroke ever reaches it. A combination that
+// Windows (or another program) already owns stays with them; shell.log lists those.
+static std::vector<int> g_hkIds;
+const UINT_PTR TIMER_ALTTAB = 0x5741;
+static void HkAdd(int id, UINT mods, UINT vk, const wchar_t* nome) {
+    if (RegisterHotKey(g_msg, id, mods | MOD_NOREPEAT, vk)) g_hkIds.push_back(id);
+    else Log(L"atalho %ls: já é do Windows ou de outro programa (fica com ele)", nome);
+}
+static bool HkTem(int id) { return std::find(g_hkIds.begin(), g_hkIds.end(), id) != g_hkIds.end(); }
+static void SwitcherKeys(bool on) {  // só enquanto o seletor de apps está aberto: Alt+Esc/Q/H/←/→
+    static const UINT ks[] = { VK_ESCAPE, 'Q', 'H', VK_LEFT, VK_RIGHT };
+    for (int i = 0; i < 5; i++) {
+        if (on) RegisterHotKey(g_msg, 140 + i, MOD_ALT, ks[i]);
+        else UnregisterHotKey(g_msg, 140 + i);
+    }
+}
+static void SwitcherEnd(bool release) {
+    KillTimer(g_msg, TIMER_ALTTAB);
+    SwitcherKeys(false);
+    g_altTab = false;
+    if (release) PostMessageW(g_msg, WM_APP_SWITCH_END, 0, 0);
+}
+static void RegisterShortcuts() {
+    for (int id : g_hkIds) UnregisterHotKey(g_msg, id);
+    g_hkIds.clear();
+    if (g_altTab) SwitcherEnd(true);
+    if (shell::SoDock()) return;  // só Dock: as teclas ficam com o Windows
+    if (g_spotAtalho == 1) HkAdd(101, MOD_ALT, VK_SPACE, L"Alt+Espaço");
+    else if (g_spotAtalho == 2) HkAdd(101, MOD_CONTROL, VK_SPACE, L"Ctrl+Espaço");
+    else {
+        HkAdd(101, MOD_WIN, VK_SPACE, L"Win+Espaço");
+        if (!HkTem(101)) { HkAdd(101, MOD_ALT, VK_SPACE, L"Alt+Espaço"); if (HkTem(101)) Log(L"atalho: Spotlight em Alt+Espaço"); }
+    }
+    HkAdd(102, MOD_WIN, VK_TAB, L"Win+Tab");
+    HkAdd(103, MOD_WIN, 'I', L"Win+I");
+    if (!shell::nativo) {
+        HkAdd(104, MOD_WIN, 'A', L"Win+A");
+        HkAdd(105, MOD_WIN, 'N', L"Win+N");
+        HkAdd(106, MOD_WIN, VK_LEFT, L"Win+Esquerda");
+        HkAdd(107, MOD_WIN, VK_RIGHT, L"Win+Direita");
+        HkAdd(112, MOD_CONTROL | MOD_WIN, 'Q', L"Ctrl+Win+Q");
+        HkAdd(126, MOD_WIN, 'E', L"Win+E");
+        HkAdd(127, MOD_WIN, 'D', L"Win+D");
+        if (mesa::Standalone()) HkAdd(128, MOD_WIN, 'R', L"Win+R");
+    }
+    HkAdd(110, MOD_CONTROL | MOD_SHIFT, VK_ESCAPE, L"Ctrl+Shift+Esc");
+    HkAdd(111, MOD_CONTROL | MOD_ALT, VK_ESCAPE, L"Ctrl+Alt+Esc");
+    HkAdd(113, MOD_CONTROL | MOD_WIN, VK_UP, L"Ctrl+Win+Cima");
+    HkAdd(114, MOD_CONTROL | MOD_WIN, VK_DOWN, L"Ctrl+Win+Baixo");
+    if (g_macKeys) {
+        HkAdd(115, MOD_WIN, 'Q', L"Win+Q");
+        if (!g_winHVoz) HkAdd(116, MOD_WIN, 'H', L"Win+H");
+        HkAdd(117, MOD_WIN, 'W', L"Win+W");
+    }
+    if (g_capturaExe) {
+        static const UINT cap[] = { '3', '4', '5', 'S' };
+        for (int i = 0; i < 4; i++) {
+            HkAdd(118 + i, MOD_WIN | MOD_SHIFT, cap[i], L"Win+Shift+3/4/5/S");
+            HkAdd(122 + i, MOD_CONTROL | MOD_WIN | MOD_SHIFT, cap[i], L"Ctrl+Win+Shift+3/4/5/S");
+        }
+    }
+    if (liquid::Leopard()) {
+        HkAdd(129, MOD_WIN, VK_F12, L"Win+F12");
+        HkAdd(130, MOD_WIN, VK_F8, L"Win+F8");
+    }
+    if (g_seletorMac) {
+        // Alt+Tab: sem MOD_NOREPEAT não faz diferença aqui (cada Tab com o Alt seguro é um passo)
+        HkAdd(131, MOD_ALT, VK_TAB, L"Alt+Tab");
+        HkAdd(132, MOD_ALT | MOD_SHIFT, VK_TAB, L"Alt+Shift+Tab");
+    }
+    Log(L"atalhos: %zu registrados (sem gancho de teclado)", g_hkIds.size());
+}
+static void OnHotkey(int id) {
+    static UINT openPanel = RegisterWindowMessageW(L"ShellAbrirPainel");
+    switch (id) {
+    case 101:
+        if (g_spotAtalho == 1 || !HkTem(101) || GetAsyncKeyState(VK_MENU) < 0) { Inject(0xE8, false); Inject(0xE8, true); }  // Alt solto depois não abre o menu do app
+        PostMessageW(g_msg, WM_APP_SPOTLIGHT, 0, 0); break;
+    case 102: PostMessageW(g_msg, WM_APP_MISSION, 0, 0); break;
+    case 103: PostMessageW(g_msg, WM_APP_SETTINGS, 0, 0); break;
+    case 104: case 105: PostMessageW(g_msg, openPanel, id == 104 ? 9 : 10, 0); break;
+    case 106: case 107: PostMessageW(g_msg, WM_APP_SNAP, id == 106 ? VK_LEFT : VK_RIGHT, 0); break;
+    case 110: case 111: PostMessageW(g_msg, WM_APP_MONITOR, id == 111 ? 1 : 0, 0); break;
+    case 112: PostMessageW(g_msg, WM_APP_LOCK, 0, 0); break;
+    case 113: PostMessageW(g_msg, WM_APP_MISSION, 0, 0); break;
+    case 114: PostMessageW(g_msg, WM_APP_EXPOSE, 0, 0); break;
+    case 115: PostMessageW(g_msg, WM_APP_MACKEY, 'Q', 0); break;
+    case 116: PostMessageW(g_msg, WM_APP_MACKEY, 'H', 0); break;
+    case 117: PostMessageW(g_msg, WM_APP_MACKEY, 'W', 0); break;
+    case 118: case 119: case 120: case 121: case 122: case 123: case 124: case 125: {
+        static const int kinds[] = { 3, 4, 5, 4 };
+        Inject(0xE8, false); Inject(0xE8, true);
+        PostMessageW(g_msg, WM_APP_CAPTURA, kinds[(id - 118) % 4], id >= 122 ? 1 : 0);
+        break;
+    }
+    case 126: PostMessageW(g_msg, WM_APP_WINKEY, 'E', 0); break;
+    case 127: PostMessageW(g_msg, WM_APP_WINKEY, 'D', 0); break;
+    case 128: PostMessageW(g_msg, WM_APP_WINKEY, 'R', 0); break;
+    case 129: case 130: if (liquid::Leopard()) PostMessageW(g_msg, openPanel, id == 129 ? 16 : 17, 0); break;
+    case 131: case 132:
+        if (!g_altTab) {
+            Inject(0xE8, false); Inject(0xE8, true);  // o app da frente não vê um Alt sozinho ao soltar
+            g_altTab = true;
+            SwitcherKeys(true);
+            SetTimer(g_msg, TIMER_ALTTAB, 30, nullptr);  // só olha se o Alt continua seguro
+        }
+        PostMessageW(g_msg, WM_APP_SWITCH, id == 132 ? (WPARAM)-1 : 1, 0);
+        break;
+    case 140: case 141: case 142: case 143: case 144: {
+        static const UINT ks[] = { VK_ESCAPE, 'Q', 'H', VK_LEFT, VK_RIGHT };
+        UINT vk = ks[id - 140];
+        if (!g_altTab) break;
+        if (vk == VK_ESCAPE) SwitcherEnd(false);
+        PostMessageW(g_msg, WM_APP_SWITCH_KEY, vk, 0);
+        break;
+    }
+    }
+}
+
 static LRESULT CALLBACK MsgProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_NA_INTERFACE) { auto* p = (std::function<void()>*)l; if (p) { (*p)(); delete p; } return 0; }
     // Outro programa (o Explorador, com a barra do Windows escondida ou em ocultar automaticamente) devolveu a área de
@@ -1210,6 +1059,7 @@ static LRESULT CALLBACK MsgProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == reload && reload) {  // o Ajustes do Sistema gravou ajustes.txt
         g_macKeys = !shell::SoDock() && shell::Setting(L"atalhos_mac", L"1") == L"1"; g_winHVoz = shell::Setting(L"atalho_win_h", L"ocultar") == L"voz"; g_seletorMac = shell::Setting(L"seletor_mac", L"1") != L"0";
         g_spotAtalho = LeAtalhoSpot();
+        RegisterShortcuts();
         static int lastLiquid = -1;
         if (lastLiquid < 0) lastLiquid = liquid::Leopard() ? 3 : liquid::Golden() ? 2 : liquid::On();
         static int lastTheme = -1;  // 0 Sequoia, 1 Tahoe, 2 Golden Gate, 3 Leopard
@@ -1302,6 +1152,7 @@ static LRESULT CALLBACK MsgProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     }
     switch (m) {
     case WM_TIMER:
+        if (w == TIMER_ALTTAB) { if (GetAsyncKeyState(VK_MENU) >= 0) SwitcherEnd(true); return 0; }  // Alt solto: fecha o seletor
         if (w == 7) { KillTimer(g_msg, 7); Changed(); return 0; }
         if (w == 1) {
             static int ticks;
@@ -1323,7 +1174,10 @@ static LRESULT CALLBACK MsgProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (!desk.empty()) ctxmenu::WarmupAsync(desk, file);
         }
         return 0;
-    case WM_HOTKEY: shell::Quit(L"atalho Ctrl+Alt+Shift+F12"); return 0;
+    case WM_HOTKEY:
+        if (w == 1) shell::Quit(L"atalho Ctrl+Alt+Shift+F12");
+        else OnHotkey((int)w);
+        return 0;
     case WM_APP_SETTINGS: shell::OpenSettings(L""); return 0;
     case WM_APP_SNAP: {
         HWND fg = GetForegroundWindow();
@@ -1580,7 +1434,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     g_capturaExe = !soDock && GetFileAttributesW((shell::dir + L"\\" EXE_SCREENSHOT).c_str()) != INVALID_FILE_ATTRIBUTES;
     if (!soDock) EnsureScreenshot();
     g_volumeKeys = shell::Setting(L"volume_mac", L"1") == L"1";
-    if (g_fullHook || g_volumeKeys || (!soDock && shell::Setting(L"bloqueio", L"1") != L"0")) std::thread(KeyThread).detach();  // sem o Launchpad: só barra teclas com a tela travada
+    RegisterShortcuts();  // WacOS-disconnected: sem gancho de teclado
     SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, OnWinEvent, 0, 0, WINEVENT_OUTOFCONTEXT);
     jogo::GanchoPosicao(OnWinEvent, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);  // sai no modo jogo (jogo.cpp)
     SetTimer(g_msg, 1, 1000, nullptr);
@@ -1677,7 +1531,7 @@ int shell::RodarNativo(HINSTANCE hi, const std::wstring& dirBin, const std::wstr
     g_capturaExe = GetFileAttributesW((shell::dir + L"\\" EXE_SCREENSHOT).c_str()) != INVALID_FILE_ATTRIBUTES;
     EnsureScreenshot();
     g_volumeKeys = shell::Setting(L"volume_mac", L"1") == L"1";
-    if (g_fullHook || g_volumeKeys) std::thread(KeyThread).detach();
+    RegisterShortcuts();  // WacOS-disconnected: sem gancho de teclado
     SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, OnWinEvent, 0, 0, WINEVENT_OUTOFCONTEXT);
     jogo::GanchoPosicao(OnWinEvent, WINEVENT_OUTOFCONTEXT);  // sai no modo jogo (jogo.cpp)
     SetTimer(g_msg, 1, 1000, nullptr);

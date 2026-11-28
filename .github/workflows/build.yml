@@ -1,12 +1,14 @@
-# On every commit to main: checks that WacOS builds (build.cmd plus the 32/64-bit title bar DLLs).
-# Releases are published from the author's PC with tools\publicar.ps1: the full package carries the SF fonts,
-# macOS sounds and cursor, which are not in this repository.
+# WacOS-disconnected: builds WacOS from this repository's code on GitHub's machines, checks that it can't reach
+# the internet or record the keyboard, and publishes the installable zip as a release of this repository.
 name: build
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -19,3 +21,42 @@ jobs:
         run: |
           call build.cmd || exit /b 1
           call build.cmd janelas || exit /b 1
+
+      - name: Check the source (no keyboard hook, no internet library)
+        shell: pwsh
+        run: |
+          $bad = Get-ChildItem src -Recurse -File | Select-String -Pattern 'WH_KEYBOARD_LL|WinHttpOpen|InternetOpen|URLDownloadToFile|winhttp\.lib|wininet\.lib|urlmon\.lib|RIDEV_INPUTSINK.*0x06' |
+                 Where-Object { $_.Line -notmatch '^\s*//' }
+          if ($bad) { $bad | ForEach-Object { "$($_.Path):$($_.LineNumber): $($_.Line.Trim())" }; throw 'found keyboard-hook or internet code' }
+          'source check: OK'
+
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          & powershell -NoProfile -ExecutionPolicy Bypass -File tools\empacotar.ps1 -SemSistema -Atualizacao -Zip "$PWD\dist\WacOS-disconnected.zip"
+          if (-not (Test-Path dist\WacOS-disconnected.zip)) { throw 'package not created' }
+
+      - name: Check the programs (none may link an internet library)
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC" -Recurse -Filter dumpbin.exe | Where-Object { $_.FullName -match 'Hostx64\\x64' } | Select-Object -First 1
+          Expand-Archive dist\WacOS-disconnected.zip -DestinationPath dist\check -Force
+          $net = 'winhttp.dll', 'wininet.dll', 'urlmon.dll', 'websocket.dll', 'ws2_32.dll', 'wsock32.dll', 'httpapi.dll', 'dnsapi.dll'
+          $fail = $false
+          foreach ($f in Get-ChildItem dist\check -Recurse -Include *.exe, *.dll) {
+            $imp = (& $dumpbin.FullName /nologo /imports $f.FullName | Select-String '^\s+(\S+\.dll)$').Matches | ForEach-Object { $_.Groups[1].Value.ToLower() }
+            $hit = $imp | Where-Object { $net -contains $_ }
+            if ($hit) { "FAIL  $($f.Name): $($hit -join ', ')"; $fail = $true } else { "ok    $($f.Name)" }
+          }
+          if ($fail) { throw 'a program links an internet library' }
+
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "disconnected-${{ github.run_number }}"
+          $notes = "Built by GitHub Actions from commit ${{ github.sha }}. No internet access, no keyboard recording. SHA-256: " + (Get-FileHash dist\WacOS-disconnected.zip).Hash
+          gh release create $tag dist\WacOS-disconnected.zip --target ${{ github.sha }} --title "WacOS-disconnected ($tag)" --notes $notes --latest

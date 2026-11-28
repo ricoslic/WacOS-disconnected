@@ -12,12 +12,10 @@
 #include <windows.h>
 #include <dpapi.h>
 #include <shlobj.h>
-#include <winhttp.h>
 #include <string>
 #include <vector>
 #include <algorithm>
 #pragma comment(lib, "crypt32.lib")
-#pragma comment(lib, "winhttp.lib")
 
 namespace siri {
 
@@ -209,25 +207,9 @@ inline bool JLe(const std::string& s, const char* chave, size_t de, std::wstring
 // ---------------------------------------------------------------- HTTP
 struct Resposta { DWORD status = 0, falha = 0; std::string corpo; };
 inline Resposta Http(const Provedor& pv, const wchar_t* metodo, const std::wstring& caminho, const std::wstring& cabecalhos, const std::string& corpo, DWORD esperaMs = 60000) {
-    Resposta r;
-    HINTERNET s = WinHttpOpen(L"WacOS-Siri/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    HINTERNET c = s ? WinHttpConnect(s, pv.host, pv.porta, 0) : nullptr;
-    HINTERNET q = c ? WinHttpOpenRequest(c, metodo, caminho.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, pv.porta == 443 ? WINHTTP_FLAG_SECURE : 0) : nullptr;
-    if (s) WinHttpSetTimeouts(s, 10000, 10000, 15000, (int)esperaMs);
-    if (q && WinHttpSendRequest(q, cabecalhos.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : cabecalhos.c_str(), cabecalhos.empty() ? 0 : (DWORD)-1L,
-                                corpo.empty() ? WINHTTP_NO_REQUEST_DATA : (LPVOID)corpo.data(), (DWORD)corpo.size(), (DWORD)corpo.size(), 0) &&
-        WinHttpReceiveResponse(q, nullptr)) {
-        DWORD sz = sizeof(r.status);
-        WinHttpQueryHeaders(q, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &r.status, &sz, WINHTTP_NO_HEADER_INDEX);
-        for (DWORD n = 0; WinHttpQueryDataAvailable(q, &n) && n && r.corpo.size() < 8 * 1024 * 1024;) {
-            std::string b(n, 0); DWORD lido = 0;
-            if (!WinHttpReadData(q, b.data(), n, &lido) || !lido) break;
-            r.corpo.append(b.data(), lido);
-        }
-    } else r.falha = GetLastError();
-    if (q) WinHttpCloseHandle(q);
-    if (c) WinHttpCloseHandle(c);
-    if (s) WinHttpCloseHandle(s);
+    // WacOS-disconnected: no internet access
+    (void)pv; (void)metodo; (void)caminho; (void)cabecalhos; (void)corpo; (void)esperaMs;
+    Resposta r; r.falha = 12029;  // ERROR_WINHTTP_CANNOT_CONNECT
     return r;
 }
 // cabeçalhos de autorização de cada formato (a chave some da memória junto com eles, por quem chamou)
@@ -370,7 +352,8 @@ inline Gerado Gera(int p, std::wstring modelo, const std::wstring& sistema, cons
     const auto& provs = Provedores();
     if (p <= 0 || p >= (int)provs.size()) { g.erro = 1; return g; }
     const auto& pv = provs[p];
-    if (pv.fmt == F_CLI) {
+    if (pv.fmt == F_CLI) { g.erro = 5; return g; }  // WacOS-disconnected: no Codex/Claude Code (they go online)
+    if (false) {
         DWORD codigo = 0; bool tempo = false;
         wchar_t tmp[MAX_PATH]; GetTempPathW(MAX_PATH, tmp);
         std::wstring ultima = std::wstring(tmp) + L"WacOS-Siri\\ultima.txt";

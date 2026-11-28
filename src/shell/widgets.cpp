@@ -12,7 +12,6 @@
 #include <dwmapi.h>
 #include <shellapi.h>
 #include <shlobj.h>
-#include <winhttp.h>
 #include <algorithm>
 #include <cmath>
 #include <ctime>
@@ -21,7 +20,6 @@
 #include <thread>
 #include <atomic>
 #include "../comum/idioma.h"
-#pragma comment(lib, "winhttp.lib")
 
 namespace {
 
@@ -145,27 +143,9 @@ std::wstring CachePath() {
 }
 
 std::string HttpGet(const wchar_t* host, const std::wstring& path) {
-    std::string body;
-    HINTERNET ses = WinHttpOpen(L"ShellProprio/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!ses) return body;
-    WinHttpSetTimeouts(ses, 5000, 5000, 8000, 8000);
-    HINTERNET con = WinHttpConnect(ses, host, INTERNET_DEFAULT_HTTPS_PORT, 0);
-    HINTERNET req = con ? WinHttpOpenRequest(con, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : nullptr;
-    if (req && WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(req, nullptr)) {
-        DWORD status = 0, sz = sizeof(status);
-        WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &sz, nullptr);
-        DWORD avail = 0;
-        while (WinHttpQueryDataAvailable(req, &avail) && avail && body.size() < 256 * 1024) {
-            std::string chunk(avail, '\0'); DWORD got = 0;
-            if (!WinHttpReadData(req, chunk.data(), avail, &got) || !got) break;
-            body.append(chunk.data(), got);
-        }
-        if (status != 200) body.clear();
-    }
-    if (req) WinHttpCloseHandle(req);
-    if (con) WinHttpCloseHandle(con);
-    WinHttpCloseHandle(ses);
-    return body;
+    // WacOS-disconnected: no internet access
+    (void)host; (void)path;
+    return {};
 }
 
 void Fetch() {

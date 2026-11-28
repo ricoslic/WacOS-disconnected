@@ -170,5 +170,5 @@ exit /b 0
 rem o instalador unico (instalar, atualizar, desinstalar): src\setup
 :setup
 if not exist bin\obj\setup mkdir bin\obj\setup
-cl %CFLAGS% /Fo:bin\obj\setup\ src\setup\main.cpp %RES%\WacOSSetup.res /Fe:bin\WacOSSetup.exe %LFLAGS% windowscodecs.lib taskschd.lib winhttp.lib bcrypt.lib || exit /b 1
+cl %CFLAGS% /Fo:bin\obj\setup\ src\setup\main.cpp %RES%\WacOSSetup.res /Fe:bin\WacOSSetup.exe %LFLAGS% windowscodecs.lib taskschd.lib bcrypt.lib || exit /b 1
 exit /b 0

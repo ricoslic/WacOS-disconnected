@@ -19,12 +19,10 @@
 #include <map>
 #include <mutex>
 #include <thread>
-#include <winhttp.h>
 #include "../comum/idioma.h"
 #include "../menu/context_menu.h"
 #include "../comum/vidro.h"
 #include <set>
-#pragma comment(lib, "winhttp.lib")
 #import "C:\\Program Files\\Common Files\\System\\ado\\msado15.dll" no_namespace rename("EOF", "AdoEOF")
 
 namespace {
@@ -1051,30 +1049,8 @@ std::vector<std::wstring> ParseSuggestions(const std::string& body) {
 }
 
 void FetchSuggestions(int gen, std::wstring q) {
-    Sleep(120);  // espera a digitação parar um instante
-    if (gen != g_gen) return;
-    auto* out = new std::pair<std::wstring, std::vector<std::wstring>>(q, {});
-    HINTERNET ses = WinHttpOpen(L"ShellProprio/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (ses) {
-        WinHttpSetTimeouts(ses, 2000, 2000, 2000, 2000);
-        HINTERNET con = WinHttpConnect(ses, L"suggestqueries.google.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
-        std::wstring path = L"/complete/search?client=chrome&hl=" + std::wstring(idioma::Locale()) + L"&ie=UTF-8&oe=UTF-8&q=" + UrlEncode(q);
-        HINTERNET req = con ? WinHttpOpenRequest(con, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : nullptr;
-        if (req && WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(req, nullptr)) {
-            std::string body;
-            DWORD avail = 0;
-            while (WinHttpQueryDataAvailable(req, &avail) && avail && body.size() < 64 * 1024) {
-                std::string chunk(avail, '\0'); DWORD got = 0;
-                if (!WinHttpReadData(req, chunk.data(), avail, &got) || !got) break;
-                body.append(chunk.data(), got);
-            }
-            out->second = ParseSuggestions(body);
-        }
-        if (req) WinHttpCloseHandle(req);
-        if (con) WinHttpCloseHandle(con);
-        WinHttpCloseHandle(ses);
-    }
-    if (gen != g_gen || !g_wnd || !PostMessageW(g_wnd, WM_SP_SUGG, gen, (LPARAM)out)) delete out;
+    // WacOS-disconnected: no internet access
+    (void)gen; (void)q;
 }
 
 int g_mode;  // Tahoe: 0 tudo, 1 aplicativos, 2 arquivos, 3 ações (círculos ao lado da cápsula)
@@ -2660,7 +2636,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             while (!q.empty() && q.back() == L' ') q.pop_back();
             int gen = g_gen;
             std::thread(SearchFiles, gen, q).detach();
-            if (!q.empty() && shell::Setting(L"spotlight_google", L"1") == L"1") std::thread(FetchSuggestions, gen, q).detach();
+            if (!q.empty() && false && shell::Setting(L"spotlight_google", L"1") == L"1") std::thread(FetchSuggestions, gen, q).detach();
         } else if (w == T_CARET) { g_caretOn = !g_caretOn; Paint(); }
         else if (w == T_VOZ) { if (!voz::Ouvindo()) KillTimer(h, T_VOZ); Paint(); }  // o microfone pulsando
         else if (w == T_REGRAB) { KillTimer(h, T_REGRAB); if (g_open) Grab(h); }

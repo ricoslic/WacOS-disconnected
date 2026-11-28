@@ -25,7 +25,6 @@
 #include <shellapi.h>
 #include <taskschd.h>
 #include <tlhelp32.h>
-#include <winhttp.h>
 #include <bcrypt.h>
 #include <shlwapi.h>
 #include <shellscalingapi.h>
@@ -47,7 +46,6 @@
 #pragma comment(lib, "oleaut32.lib")
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "taskschd.lib")
-#pragma comment(lib, "winhttp.lib")
 #pragma comment(lib, "bcrypt.lib")
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
@@ -757,42 +755,10 @@ struct Release { wstring tag, date, url, sha; std::vector<wstring> notes; ULONGL
 static Release g_rel; static wstring g_relErr;
 static DWORD g_httpCode;  // status da última resposta (0 = sem conexão)
 static std::string HttpGet(const wstring& host, const wstring& path, const wchar_t* accept, const wstring& outFile = L"", std::function<void(ULONGLONG, ULONGLONG)> prog = {}) {
-    std::string body; g_httpCode = 0;
-    HINTERNET s = WinHttpOpen(L"WacOS-Setup/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!s) return body;
-    WinHttpSetTimeouts(s, 10000, 10000, 30000, 60000);
-    HINTERNET c = WinHttpConnect(s, host.c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0);
-    HINTERNET r = c ? WinHttpOpenRequest(c, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : nullptr;
-    wstring hdr = wstring(L"Accept: ") + accept;
-    HANDLE f = INVALID_HANDLE_VALUE;
-    if (r && WinHttpSendRequest(r, hdr.c_str(), (DWORD)-1, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(r, nullptr)) {
-        DWORD code = 0, sz = 4; WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &code, &sz, nullptr);
-        g_httpCode = code;
-        wchar_t len[32] = {}; DWORD ln = sizeof(len); ULONGLONG total = 0;
-        if (WinHttpQueryHeaders(r, WINHTTP_QUERY_CONTENT_LENGTH, nullptr, len, &ln, nullptr)) total = _wcstoui64(len, nullptr, 10);
-        if (code == 200) {
-            if (!outFile.empty()) {
-                f = CreateFileW(outFile.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
-                // sem o arquivo o pacote inteiro ia para a memória e a resposta dizia "ok" sem nada no disco
-                if (f == INVALID_HANDLE_VALUE) { WinHttpCloseHandle(r); if (c) WinHttpCloseHandle(c); WinHttpCloseHandle(s); return body; }
-            }
-            std::vector<char> buf(1 << 16); ULONGLONG got = 0; DWORD n = 0;
-            bool escreveu = true;
-            while (WinHttpReadData(r, buf.data(), (DWORD)buf.size(), &n) && n) {
-                if (f != INVALID_HANDLE_VALUE) { DWORD w = 0; if (!WriteFile(f, buf.data(), n, &w, nullptr) || w != n) { escreveu = false; break; } } else body.append(buf.data(), n);
-                got += n; if (prog) prog(got, total);
-            }
-            if (f != INVALID_HANDLE_VALUE) {
-                CloseHandle(f);
-                // Conexão que caiu no meio terminava o laço como se o download tivesse acabado: sem o SHA-256 publicado,
-                // o pacote cortado seguia para a instalação. Só vale inteiro (o tamanho do Content-Length) e gravado.
-                if (escreveu && (!total || got == total)) body = "ok";
-                else DeleteFileW(outFile.c_str());
-            }
-        }
-    }
-    if (r) WinHttpCloseHandle(r); if (c) WinHttpCloseHandle(c); WinHttpCloseHandle(s);
-    return body;
+    // WacOS-disconnected: no internet access
+    (void)host; (void)path; (void)accept; (void)outFile; (void)prog;
+    g_httpCode = 0;
+    return {};
 }
 static wstring JsonStr(const std::string& j, const std::string& key, size_t from = 0, size_t* at = nullptr) {
     size_t p = j.find("\"" + key + "\"", from); if (p == std::string::npos) return L"";

@@ -8,8 +8,6 @@
 #include <map>
 #include <set>
 #include <thread>
-#include <winhttp.h>
-#pragma comment(lib, "winhttp.lib")
 
 using namespace app2d;
 
@@ -155,42 +153,8 @@ std::wstring JsonStr(const std::string& j, size_t& p, const char* key) {  // o p
     return out;
 }
 void RequestHolidays(int year) {
-    if (g_holCC.empty() || !g_holOn || year < 1970 || g_holYears.count(year)) return;
-    g_holYears.insert(year);
-    std::wstring cc = g_holCC; HWND h = wnd;
-    std::thread([year, cc, h] {
-        std::string body;
-        HINTERNET ses = WinHttpOpen(L"WacOS-Calendar/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-        if (ses) {
-            WinHttpSetTimeouts(ses, 5000, 5000, 8000, 8000);
-            HINTERNET con = WinHttpConnect(ses, L"date.nager.at", INTERNET_DEFAULT_HTTPS_PORT, 0);
-            std::wstring path = L"/api/v3/PublicHolidays/" + std::to_wstring(year) + L"/" + cc;
-            HINTERNET req = con ? WinHttpOpenRequest(con, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : nullptr;
-            if (req && WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(req, nullptr)) {
-                DWORD status = 0, sz = sizeof(status), avail = 0;
-                WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &sz, nullptr);
-                while (WinHttpQueryDataAvailable(req, &avail) && avail && body.size() < 256 * 1024) {
-                    std::string chunk(avail, '\0'); DWORD got = 0;
-                    if (!WinHttpReadData(req, chunk.data(), avail, &got) || !got) break;
-                    body.append(chunk.data(), got);
-                }
-                if (status != 200) body.clear();
-            }
-            if (req) WinHttpCloseHandle(req);
-            if (con) WinHttpCloseHandle(con);
-            WinHttpCloseHandle(ses);
-        }
-        auto* list = new std::vector<HolDay>;
-        size_t p = 0;
-        for (;;) {
-            std::wstring d = JsonStr(body, p, "date");
-            if (d.size() < 10) break;
-            std::wstring n = JsonStr(body, p, "localName");
-            list->push_back({ _wtoi(d.substr(0, 4).c_str()), _wtoi(d.substr(5, 2).c_str()), _wtoi(d.substr(8, 2).c_str()), n });
-        }
-        bool ok = !body.empty();
-        if (!PostMessageW(h, WM_HOLIDAYS, (WPARAM)(ok ? year : -year), (LPARAM)list)) delete list;
-    }).detach();
+    // WacOS-disconnected: no internet access
+    (void)year;
 }
 void HolidaysArrived(int year, std::vector<HolDay>* list) {
     if (year < 0) { g_holYears.erase(-year); delete list; return; }  // sem rede: tenta de novo depois

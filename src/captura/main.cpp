@@ -1136,20 +1136,47 @@ static void EnsureOverlays(const std::vector<Mon>& ms) {
 }
 
 static LRESULT CALLBACK KbProc(int c, WPARAM w, LPARAM l) {
-    if (c == HC_ACTION && S.on && !ctxmenu::IsOpen()) {
-        auto* k = (KBDLLHOOKSTRUCT*)l;
-        bool down = !(k->flags & LLKHF_UP);
-        DWORD vk = k->vkCode;
-        if (vk == VK_ESCAPE || vk == VK_SPACE || vk == VK_RETURN) { PostMessageW(g_msg, WM_APP_KEY, vk, down); return 1; }
-        if (vk == VK_LMENU || vk == VK_RMENU || vk == VK_MENU) { S.alt = down; PostMessageW(g_msg, WM_APP_KEY, VK_MENU, down); return 1; }
-    }
+    // WacOS-disconnected: unused, the keyboard hook was removed (see SessionKeys)
     return CallNextHookEx(nullptr, c, w, l);
+}
+
+// WacOS-disconnected: no keyboard hook. During a capture, Esc/Space/Return are hotkeys (Windows sends only those, and
+// they don't reach the app underneath); letting go of Space and the Alt key are read by checking just those two keys.
+const UINT_PTR T_KEYS = 31;
+static bool g_keysOn, g_spaceDown, g_altDown;
+static const UINT g_sessVk[] = { VK_ESCAPE, VK_SPACE, VK_RETURN };
+static void SessionKeys(bool on) {
+    if (on == g_keysOn) return;
+    g_keysOn = on;
+    for (int i = 0; i < 3; i++) {
+        if (on) {
+            RegisterHotKey(g_msg, 300 + i, 0, g_sessVk[i]);
+            RegisterHotKey(g_msg, 310 + i, MOD_ALT, g_sessVk[i]);
+            RegisterHotKey(g_msg, 320 + i, MOD_SHIFT, g_sessVk[i]);
+        } else {
+            UnregisterHotKey(g_msg, 300 + i); UnregisterHotKey(g_msg, 310 + i); UnregisterHotKey(g_msg, 320 + i);
+        }
+    }
+    if (on) { g_spaceDown = false; g_altDown = GetAsyncKeyState(VK_MENU) < 0; S.alt = g_altDown; SetTimer(g_msg, T_KEYS, 15, nullptr); }
+    else KillTimer(g_msg, T_KEYS);
+}
+static void SessionHotkey(int id) {
+    if (!S.on) return;
+    UINT vk = g_sessVk[id % 10];
+    if (vk == VK_SPACE) g_spaceDown = true;
+    PostMessageW(g_msg, WM_APP_KEY, vk, 1);
+}
+static void SessionKeysTick() {
+    if (!S.on) return;
+    if (g_spaceDown && GetAsyncKeyState(VK_SPACE) >= 0) { g_spaceDown = false; PostMessageW(g_msg, WM_APP_KEY, VK_SPACE, 0); }
+    bool alt = GetAsyncKeyState(VK_MENU) < 0;
+    if (alt != g_altDown) { g_altDown = alt; S.alt = alt; PostMessageW(g_msg, WM_APP_KEY, VK_MENU, alt); }
 }
 
 static void EndSession() {
     if (!S.on) return;
     S.on = false;
-    if (S.kb) { UnhookWindowsHookEx(S.kb); S.kb = nullptr; }
+    SessionKeys(false);
     if (GetCapture()) ReleaseCapture();
     for (auto& o : g_ov) ShowWindow(o.h, SW_HIDE);
     S.wins.clear();
@@ -1297,7 +1324,7 @@ static void StartSession(int kind, bool clip) {
         LayoutBar();
     }
     S.hover = S.mode == M_WINDOW ? WindowAt(S.cur) : -1;
-    S.kb = SetWindowsHookExW(WH_KEYBOARD_LL, KbProc, g_inst, 0);
+    SessionKeys(true);
     double t1 = Now();
     // escondidas (cloak) enquanto o primeiro quadro é desenhado: a tela não pisca
     for (auto& o : g_ov) {
@@ -1731,7 +1758,9 @@ static LRESULT CALLBACK MsgProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     }
     switch (m) {
     case WM_APP_KEY: OnKey((UINT)w, l != 0); return 0;
+    case WM_HOTKEY: if (w >= 300 && w < 330) SessionHotkey((int)w); return 0;
     case WM_TIMER:
+        if (w == T_KEYS) SessionKeysTick();
         if (w == T_COUNT) TickCount();
         if (w == 9) {
             KillTimer(h, 9);
