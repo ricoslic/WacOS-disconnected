@@ -2,12 +2,14 @@
 (Português: o WacOSSetup.exe aparece em português num Windows em português.)
 
 1. Extract this .zip to any folder (e.g. Downloads\WacOS).
-2. Open WacOSSetup.exe. If Windows says "Windows protected your PC", click
+2. Open "Install WacOS.cmd". It downloads the Mac fonts (from Apple) and sounds once, then opens
+   WacOSSetup.exe. (Opening WacOSSetup.exe directly installs WacOS without the fonts and sounds.)
+   If Windows says "Windows protected your PC", click
    "More info" > "Run anyway" (the program isn't code-signed yet).
 3. Pick what to install: the full WacOS, only the apps, only the Mac title bars, or apps + title bars.
    The installer follows your Windows language (English or Portuguese).
 
-Update: Settings > General > Software Update > Update Now (or run WacOSSetup.exe again).
+Update: this version never updates itself. Download a newer release and run "Install WacOS.cmd" again.
 Uninstall: Windows Settings > Apps > Installed apps > WacOS > Uninstall (your settings can stay).
 
 Shortcuts: Spotlight Win+Space, Launchpad Win (tap), Mission Control Win+Tab, app switcher Alt+Tab.
