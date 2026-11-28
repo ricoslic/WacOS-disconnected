@@ -34,7 +34,8 @@ jobs:
         shell: pwsh
         run: |
           $bad = $false
-          foreach ($f in Get-ChildItem instalador, tools -Filter *.ps1) {
+          $shipped = @(Get-ChildItem instalador -Filter *.ps1) + @(Get-ChildItem tools -Include baixar-apple.ps1, musica-registrar.ps1, quicktime-registrar.ps1, icones-sistema*.ps1, dialogo-*.ps1 -Recurse)
+          foreach ($f in $shipped) {
             $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$e)
             if ($e) { $e | ForEach-Object { "$($f.Name): $($_.Message)" }; $bad = $true }
           }
